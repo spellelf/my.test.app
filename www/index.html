@@ -1,0 +1,1752 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <!-- Заборона масштабування пальцями та адаптація під виріз екрана (notch / punch-hole) -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#09090b">
+    <title>Pixel Zoom AI — 100x Зум та Pro Покращення</title>
+    <style>
+        /* ==========================================================================
+           Базові налаштування нативного Android-додатку (Safe Area, Touch, Overscroll)
+           ========================================================================== */
+        :root {
+            --bg-primary: #09090b;
+            --bg-surface: #121215;
+            --bg-glass: rgba(24, 24, 27, 0.85);
+            --border-subtle: rgba(255, 255, 255, 0.1);
+            --border-strong: rgba(255, 255, 255, 0.22);
+            --text-primary: #f4f4f5;
+            --text-secondary: #a1a1aa;
+            --text-muted: #71717a;
+            --accent-amber: #fcd34d;
+            --accent-violet: #8b5cf6;
+            --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+        }
+
+        *, *::before, *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            height: 100dvh;
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            font-family: var(--font-sans);
+            overflow: hidden;
+            overscroll-behavior: none;
+            overscroll-behavior-y: none;
+            touch-action: none;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        body {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding-top: env(safe-area-inset-top, 0px);
+            padding-bottom: env(safe-area-inset-bottom, 0px);
+            padding-left: env(safe-area-inset-left, 0px);
+            padding-right: env(safe-area-inset-right, 0px);
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        /* Візуально прихований інпут вибору файлу (доступний для нативного кліку) */
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
+
+        /* ==========================================================================
+           Спливаюче сповіщення (Toast)
+           ========================================================================== */
+        .toast-wrapper {
+            position: fixed;
+            top: calc(env(safe-area-inset-top, 0px) + 64px);
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 50;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.28s ease;
+            max-width: calc(100vw - 32px);
+        }
+
+        .toast-wrapper.visible {
+            opacity: 1;
+        }
+
+        .toast-badge {
+            padding: 8px 16px;
+            border-radius: 9999px;
+            background: rgba(24, 24, 27, 0.92);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--border-subtle);
+            font-size: 12px;
+            font-weight: 500;
+            color: var(--text-primary);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+            text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        /* ==========================================================================
+           Верхня мінімалістична панель
+           ========================================================================== */
+        .app-header {
+            height: 56px;
+            padding: 0 16px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            z-index: 20;
+            flex-shrink: 0;
+        }
+
+        .photo-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 14px;
+            border-radius: 9999px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid var(--border-subtle);
+            font-size: 12px;
+            font-weight: 500;
+            color: #e4e4e7;
+            cursor: pointer;
+            transition: background-color 0.15s ease, transform 0.1s ease;
+        }
+
+        .photo-btn:active {
+            background: rgba(255, 255, 255, 0.16);
+            transform: scale(0.96);
+        }
+
+        .photo-btn svg {
+            width: 15px;
+            height: 15px;
+            color: var(--text-secondary);
+            flex-shrink: 0;
+        }
+
+        .zoom-badge {
+            padding: 5px 12px;
+            border-radius: 9999px;
+            background: rgba(24, 24, 27, 0.85);
+            border: 1px solid var(--border-subtle);
+            font-family: var(--font-mono);
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+            color: var(--accent-amber);
+        }
+
+        /* ==========================================================================
+           Головний видошукач (Viewfinder)
+           ========================================================================== */
+        .viewport-container {
+            position: relative;
+            flex: 1;
+            margin: 4px 12px;
+            border-radius: 24px;
+            overflow: hidden;
+            background-color: #050507;
+            border: 1px solid var(--border-subtle);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Екран завантаження фото */
+        .empty-state {
+            position: absolute;
+            inset: 0;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            text-align: center;
+        }
+
+        .drop-zone {
+            width: 100%;
+            max-width: 340px;
+            padding: 32px 24px;
+            border-radius: 24px;
+            border: 1px dashed rgba(255, 255, 255, 0.18);
+            background: rgba(255, 255, 255, 0.025);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            cursor: pointer;
+            transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.15s ease;
+        }
+
+        .drop-zone:active,
+        .drop-zone.drag-active {
+            border-color: rgba(255, 255, 255, 0.45);
+            background: rgba(255, 255, 255, 0.06);
+            transform: scale(0.99);
+        }
+
+        .drop-icon-box {
+            width: 48px;
+            height: 48px;
+            border-radius: 16px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid var(--border-subtle);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 16px;
+        }
+
+        .drop-icon-box svg {
+            width: 24px;
+            height: 24px;
+            color: #d4d4d8;
+        }
+
+        .drop-title {
+            font-size: 14px;
+            font-weight: 500;
+            color: #e4e4e7;
+        }
+
+        .drop-subtitle {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 6px;
+            line-height: 1.4;
+        }
+
+        .demo-btn {
+            margin-top: 20px;
+            padding: 10px 18px;
+            border-radius: 9999px;
+            border: 1px solid transparent;
+            background: rgba(255, 255, 255, 0.06);
+            color: var(--text-secondary);
+            font-family: var(--font-sans);
+            font-size: 12px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background-color 0.15s ease, color 0.15s ease;
+        }
+
+        .demo-btn:active {
+            background: rgba(255, 255, 255, 0.14);
+            color: #ffffff;
+        }
+
+        /* Полотно зуму */
+        #zoomCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            cursor: grab;
+        }
+
+        #zoomCanvas:active {
+            cursor: grabbing;
+        }
+
+        /* Міні-карта Pixel Pro */
+        .minimap-wrapper {
+            position: absolute;
+            top: 14px;
+            left: 14px;
+            z-index: 20;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid rgba(255, 255, 255, 0.26);
+            background: rgba(0, 0, 0, 0.72);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6);
+            pointer-events: none;
+        }
+
+        #minimapCanvas {
+            display: block;
+        }
+
+        /* Куточки прицілу видошукача */
+        .viewfinder-reticle {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        .reticle-corner {
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            border-color: rgba(255, 255, 255, 0.28);
+            border-style: solid;
+        }
+
+        .reticle-tr { top: 14px; right: 14px; border-width: 1px 1px 0 0; border-top-right-radius: 6px; }
+        .reticle-bl { bottom: 14px; left: 14px; border-width: 0 0 1px 1px; border-bottom-left-radius: 6px; }
+        .reticle-br { bottom: 14px; right: 14px; border-width: 0 1px 1px 0; border-bottom-right-radius: 6px; }
+
+        /* ==========================================================================
+           Анімація обробки ШІ
+           ========================================================================== */
+        .processing-overlay {
+            position: absolute;
+            inset: 0;
+            z-index: 30;
+            background: rgba(0, 0, 0, 0.48);
+            backdrop-filter: blur(3px);
+            -webkit-backdrop-filter: blur(3px);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        @keyframes scanBeam {
+            0% { transform: translateY(-100%); opacity: 0; }
+            20% { opacity: 0.85; }
+            80% { opacity: 0.85; }
+            100% { transform: translateY(100%); opacity: 0; }
+        }
+
+        .ai-scan-line {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            animation: scanBeam 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+            background: linear-gradient(
+                to bottom,
+                transparent,
+                rgba(168, 85, 247, 0.16) 60%,
+                rgba(56, 189, 248, 0.65) 98%,
+                #ffffff 100%
+            );
+        }
+
+        .processing-pill {
+            padding: 10px 20px;
+            border-radius: 9999px;
+            background: rgba(9, 9, 11, 0.92);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.8);
+            z-index: 2;
+        }
+
+        @keyframes pulseDot {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.5); opacity: 0.45; }
+        }
+
+        .pulse-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #a78bfa;
+            animation: pulseDot 1.2s ease-in-out infinite;
+        }
+
+        .processing-text {
+            font-size: 12px;
+            font-weight: 500;
+            letter-spacing: 0.01em;
+            color: var(--text-primary);
+        }
+
+        /* ==========================================================================
+           Екран порівняння До / Після
+           ========================================================================== */
+        .compare-container {
+            position: absolute;
+            inset: 0;
+            z-index: 30;
+            background-color: #050507;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        .compare-img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            pointer-events: none;
+        }
+
+        .before-clip {
+            position: absolute;
+            inset: 0;
+            overflow: hidden;
+            pointer-events: none;
+        }
+
+        .compare-tag {
+            position: absolute;
+            top: 14px;
+            padding: 5px 10px;
+            border-radius: 9999px;
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            font-size: 11px;
+            font-weight: 500;
+            pointer-events: none;
+        }
+
+        .tag-before {
+            left: 14px;
+            background: rgba(0, 0, 0, 0.62);
+            border: 1px solid var(--border-subtle);
+            color: #d4d4d8;
+        }
+
+        .tag-after {
+            right: 14px;
+            background: rgba(46, 16, 101, 0.72);
+            border: 1px solid rgba(167, 139, 250, 0.35);
+            color: #ddd6fe;
+        }
+
+        .compare-divider {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 50%;
+            width: 2px;
+            background: rgba(255, 255, 255, 0.9);
+            box-shadow: 0 0 12px rgba(0, 0, 0, 0.85);
+            cursor: ew-resize;
+        }
+
+        .compare-handle {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            background: rgba(9, 9, 11, 0.92);
+            border: 1px solid rgba(255, 255, 255, 0.42);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.75);
+        }
+
+        .compare-handle svg {
+            width: 16px;
+            height: 16px;
+            color: #ffffff;
+        }
+
+        /* ==========================================================================
+           Нижня мінімалістична панель керування
+           ========================================================================== */
+        .app-footer {
+            padding: 8px 16px 20px;
+            z-index: 20;
+            flex-shrink: 0;
+        }
+
+        .controls-stack {
+            max-width: 440px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .zoom-slider-box {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            transition: opacity 0.25s ease;
+        }
+
+        .zoom-slider-box.disabled-box {
+            opacity: 0.38;
+            pointer-events: none;
+        }
+
+        .zoom-presets {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 4px;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            color: var(--text-secondary);
+        }
+
+        .zoom-preset {
+            padding: 4px 9px;
+            border-radius: 9999px;
+            background: transparent;
+            border: none;
+            color: inherit;
+            font-family: inherit;
+            font-size: inherit;
+            cursor: pointer;
+            transition: color 0.15s ease, background-color 0.15s ease;
+        }
+
+        .zoom-preset.active {
+            color: var(--accent-amber);
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        /* Повзунок зуму в стилі Google Pixel Camera */
+        input[type="range"].pixel-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 24px;
+            background: transparent;
+            cursor: pointer;
+        }
+
+        input[type="range"].pixel-slider::-webkit-slider-runnable-track {
+            height: 4px;
+            border-radius: 9999px;
+            background: rgba(255, 255, 255, 0.18);
+        }
+
+        input[type="range"].pixel-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 22px;
+            width: 22px;
+            border-radius: 50%;
+            background: #ffffff;
+            margin-top: -9px;
+            box-shadow: 0 0 12px rgba(255, 255, 255, 0.65);
+            transition: transform 0.15s ease;
+        }
+
+        input[type="range"].pixel-slider:active::-webkit-slider-thumb {
+            transform: scale(1.2);
+        }
+
+        /* Перемикач режимів (Зум 100x / Фото Pro) */
+        .mode-switcher {
+            display: inline-flex;
+            align-items: center;
+            padding: 4px;
+            border-radius: 9999px;
+            background: rgba(24, 24, 27, 0.92);
+            border: 1px solid var(--border-subtle);
+        }
+
+        .mode-tab {
+            padding: 6px 15px;
+            border-radius: 9999px;
+            border: none;
+            background: transparent;
+            font-family: var(--font-sans);
+            font-size: 12px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: background-color 0.18s ease, color 0.18s ease;
+        }
+
+        .mode-tab.active {
+            background: rgba(255, 255, 255, 0.15);
+            color: #ffffff;
+        }
+
+        /* Головна кнопка спуску ШІ */
+        .enhance-btn {
+            height: 54px;
+            padding: 0 28px;
+            border-radius: 9999px;
+            border: none;
+            background: #ffffff;
+            color: #09090b;
+            font-family: var(--font-sans);
+            font-size: 14px;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+            box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.2), 0 0 24px rgba(139, 92, 246, 0.38);
+            transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, opacity 0.2s ease;
+        }
+
+        .enhance-btn:active:not(:disabled) {
+            transform: scale(0.95);
+            box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.32), 0 0 30px rgba(139, 92, 246, 0.55);
+        }
+
+        .enhance-btn:disabled {
+            opacity: 0.35;
+            cursor: not-allowed;
+        }
+
+        .enhance-btn svg {
+            width: 16px;
+            height: 16px;
+            color: #7c3aed;
+            flex-shrink: 0;
+        }
+
+        /* Панель дій після обробки */
+        .result-controls {
+            max-width: 440px;
+            margin: 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+        }
+
+        .btn-back {
+            padding: 13px 20px;
+            border-radius: 9999px;
+            border: 1px solid var(--border-subtle);
+            background: rgba(255, 255, 255, 0.08);
+            color: var(--text-primary);
+            font-family: var(--font-sans);
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background-color 0.15s ease, transform 0.1s ease;
+        }
+
+        .btn-back:active {
+            background: rgba(255, 255, 255, 0.18);
+            transform: scale(0.96);
+        }
+
+        .btn-save {
+            padding: 13px 24px;
+            border-radius: 9999px;
+            border: none;
+            background: #ffffff;
+            color: #09090b;
+            font-family: var(--font-sans);
+            font-size: 13px;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+            transition: transform 0.12s ease, background-color 0.15s ease;
+        }
+
+        .btn-save:active {
+            transform: scale(0.95);
+            background: #e4e4e7;
+        }
+
+        .btn-save svg {
+            width: 16px;
+            height: 16px;
+        }
+
+        /* Адаптація відступів для широких екранів (планшети / десктоп) */
+        @media (min-width: 640px) {
+            .app-header {
+                padding: 0 24px;
+            }
+            .viewport-container {
+                margin: 4px 24px;
+            }
+            .app-footer {
+                padding: 10px 24px 24px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Нативний інпут вибору фотографії -->
+    <input type="file" id="fileInput" accept="image/*" class="sr-only">
+
+    <!-- Спливаюче сповіщення (заміна alert) -->
+    <div id="toast" class="toast-wrapper">
+        <div id="toastText" class="toast-badge">Повідомлення</div>
+    </div>
+
+    <!-- Верхня мінімалістична панель -->
+    <header class="app-header">
+        <label for="fileInput" id="topOpenBtn" class="photo-btn">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            <span>Фото</span>
+        </label>
+
+        <!-- Індикатор поточного збільшення або режиму Pro -->
+        <div id="zoomBadge" class="zoom-badge">1.0x</div>
+    </header>
+
+    <!-- Головний видошукач (Viewfinder) -->
+    <main id="viewportContainer" class="viewport-container">
+        
+        <!-- Початковий екран завантаження фото -->
+        <div id="emptyState" class="empty-state">
+            <label for="fileInput" id="dropZone" class="drop-zone">
+                <div class="drop-icon-box">
+                    <svg fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+                    </svg>
+                </div>
+                <p class="drop-title">Оберіть або перетягніть фото</p>
+                <p id="emptySubtitle" class="drop-subtitle">Наблизьте до 100x для відновлення деталей</p>
+            </label>
+
+            <button type="button" id="demoBtn" class="demo-btn">
+                Спробувати тестовий кадр
+            </button>
+        </div>
+
+        <!-- Інтерактивне полотно для зуму та панорамування -->
+        <canvas id="zoomCanvas"></canvas>
+
+        <!-- Міні-карта навігації (з'являється при зумі > 2.5x як у Pixel Pro) -->
+        <div id="minimapWrapper" class="minimap-wrapper hidden">
+            <canvas id="minimapCanvas"></canvas>
+        </div>
+
+        <!-- Тонка рамка прицілу у видошукачі -->
+        <div id="viewfinderReticle" class="viewfinder-reticle hidden">
+            <div class="reticle-corner reticle-tr"></div>
+            <div class="reticle-corner reticle-bl"></div>
+            <div class="reticle-corner reticle-br"></div>
+        </div>
+
+        <!-- Оверлей під час обробки ШІ -->
+        <div id="processingOverlay" class="processing-overlay hidden">
+            <div class="ai-scan-line"></div>
+            <div class="processing-pill">
+                <span class="pulse-dot"></span>
+                <span id="processingText" class="processing-text">ШІ відновлює оптичну чіткість...</span>
+            </div>
+        </div>
+
+        <!-- Режим порівняння До / Після -->
+        <div id="compareContainer" class="compare-container hidden">
+            <!-- Зображення ПІСЛЯ (ШІ) на весь контейнер -->
+            <img id="afterImg" alt="Після ШІ" class="compare-img">
+            
+            <!-- Обрізаний шар ДО (Цифровий зум або Оригінал) -->
+            <div id="beforeClip" class="before-clip">
+                <img id="beforeImg" alt="До ШІ" class="compare-img">
+            </div>
+
+            <!-- Підписи До / Після -->
+            <div id="beforeLabel" class="compare-tag tag-before">До · Цифровий зум</div>
+            <div class="compare-tag tag-after">Після · Pixel AI</div>
+
+            <!-- Вертикальна лінія розділювача з ручкою -->
+            <div id="compareDivider" class="compare-divider">
+                <div class="compare-handle">
+                    <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l-3 3 3 3m8-6l3 3-3 3" />
+                    </svg>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Нижня мінімалістична панель керування -->
+    <footer class="app-footer">
+        
+        <!-- Контроли режиму видошукача -->
+        <div id="zoomControls" class="controls-stack">
+            
+            <!-- Швидкі пресети кратності + слайдер -->
+            <div id="zoomSliderBox" class="zoom-slider-box disabled-box">
+                <div class="zoom-presets">
+                    <button type="button" data-zoom="1" class="zoom-preset">1x</button>
+                    <button type="button" data-zoom="10" class="zoom-preset">10x</button>
+                    <button type="button" data-zoom="30" class="zoom-preset">30x</button>
+                    <button type="button" data-zoom="60" class="zoom-preset">60x</button>
+                    <button type="button" data-zoom="100" class="zoom-preset">100x</button>
+                </div>
+                <!-- Логарифмічний слайдер від 0 до 1000 для плавного керування від 1x до 100x -->
+                <input id="zoomSlider" type="range" min="0" max="1000" value="0" class="pixel-slider">
+            </div>
+
+            <!-- Мінімалістичний перемикач режимів у стилі Pixel Camera -->
+            <div class="mode-switcher">
+                <button type="button" id="modeZoomBtn" class="mode-tab active">Зум 100x</button>
+                <button type="button" id="modeProBtn" class="mode-tab">Фото Pro</button>
+            </div>
+
+            <!-- Єдина центральна кнопка спуску ШІ -->
+            <button type="button" id="enhanceBtn" disabled class="enhance-btn">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z" />
+                </svg>
+                <span id="enhanceBtnText">Покращити чіткість</span>
+            </button>
+        </div>
+
+        <!-- Контроли режиму результату -->
+        <div id="resultControls" class="result-controls hidden">
+            <button type="button" id="backToZoomBtn" class="btn-back">← Назад</button>
+            <button type="button" id="downloadBtn" class="btn-save">
+                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
+                </svg>
+                <span>Зберегти фото</span>
+            </button>
+        </div>
+    </footer>
+
+    <script>
+        /**
+         * Pixel Zoom AI — Автономний однофайловий додаток для 100x Super Res Zoom
+         * та генеративної реставрації фотографій до рівня флагманів через Gemini 3.1 Flash Image.
+         */
+        (() => {
+            // API-ключ підставляється середовищем автоматично під час виконання
+            const apiKey = "";
+            const MODEL_NAME = "gemini-3.1-flash-image";
+
+            // Посилання на DOM-елементи
+            const fileInput = document.getElementById('fileInput');
+            const dropZone = document.getElementById('dropZone');
+            const demoBtn = document.getElementById('demoBtn');
+            const emptyState = document.getElementById('emptyState');
+            const emptySubtitle = document.getElementById('emptySubtitle');
+            const viewportContainer = document.getElementById('viewportContainer');
+            const zoomCanvas = document.getElementById('zoomCanvas');
+            const ctx = zoomCanvas.getContext('2d');
+            const minimapWrapper = document.getElementById('minimapWrapper');
+            const minimapCanvas = document.getElementById('minimapCanvas');
+            const minimapCtx = minimapCanvas.getContext('2d');
+            const viewfinderReticle = document.getElementById('viewfinderReticle');
+            const zoomBadge = document.getElementById('zoomBadge');
+            const zoomSlider = document.getElementById('zoomSlider');
+            const zoomSliderBox = document.getElementById('zoomSliderBox');
+            const zoomControls = document.getElementById('zoomControls');
+            const modeZoomBtn = document.getElementById('modeZoomBtn');
+            const modeProBtn = document.getElementById('modeProBtn');
+            const enhanceBtn = document.getElementById('enhanceBtn');
+            const enhanceBtnText = document.getElementById('enhanceBtnText');
+            const processingOverlay = document.getElementById('processingOverlay');
+            const processingText = document.getElementById('processingText');
+            const compareContainer = document.getElementById('compareContainer');
+            const beforeClip = document.getElementById('beforeClip');
+            const beforeImg = document.getElementById('beforeImg');
+            const beforeLabel = document.getElementById('beforeLabel');
+            const afterImg = document.getElementById('afterImg');
+            const compareDivider = document.getElementById('compareDivider');
+            const resultControls = document.getElementById('resultControls');
+            const backToZoomBtn = document.getElementById('backToZoomBtn');
+            const downloadBtn = document.getElementById('downloadBtn');
+            const toast = document.getElementById('toast');
+            const toastText = document.getElementById('toastText');
+
+            // Централізований стан додатку
+            const state = {
+                mode: 'zoom',         // 'zoom' (100x деталізація) або 'pro' (покращення всього кадру)
+                image: null,          // Завантажений Image або HTMLCanvasElement
+                zoom: 1.0,            // Поточне збільшення (1.0 .. 100.0)
+                minZoom: 1.0,
+                maxZoom: 100.0,
+                centerX: 0.5,         // Нормалізований центр огляду X (0..1)
+                centerY: 0.5,         // Нормалізований центр огляду Y (0..1)
+                isDragging: false,
+                lastPointerX: 0,
+                lastPointerY: 0,
+                initialPinchDist: 0,
+                initialPinchZoom: 1.0,
+                lastPinchMidX: 0,
+                lastPinchMidY: 0,
+                isProcessing: false,
+                enhancedDataUrl: null,
+                comparePercent: 50
+            };
+
+            let toastTimeout = null;
+
+            // Блокуємо системне контекстне меню довгого натискання для нативного Android-досвіду
+            window.addEventListener('contextmenu', (e) => {
+                e.preventDefault();
+            });
+
+            /**
+             * Показ мінімалістичного сповіщення замість системного alert()
+             */
+            function showToast(message, duration = 3000) {
+                toastText.textContent = message;
+                toast.classList.add('visible');
+                if (toastTimeout) clearTimeout(toastTimeout);
+                toastTimeout = setTimeout(() => {
+                    toast.classList.remove('visible');
+                }, duration);
+            }
+
+            /**
+             * Перемикання між режимами "Зум 100x" та "Фото Pro"
+             */
+            function setMode(newMode) {
+                if (state.mode === newMode) return;
+                state.mode = newMode;
+
+                const isPro = newMode === 'pro';
+
+                modeZoomBtn.classList.toggle('active', !isPro);
+                modeProBtn.classList.toggle('active', isPro);
+
+                emptySubtitle.textContent = isPro
+                    ? 'Завантажте неякісне фото для покращення до рівня флагмана'
+                    : 'Наблизьте до 100x для відновлення деталей';
+
+                enhanceBtnText.textContent = isPro
+                    ? 'Покращити до Pro'
+                    : 'Покращити чіткість';
+
+                if (isPro) {
+                    zoomSliderBox.classList.add('hidden');
+                    if (state.image) {
+                        state.zoom = 1.0;
+                        state.centerX = 0.5;
+                        state.centerY = 0.5;
+                    }
+                } else {
+                    zoomSliderBox.classList.remove('hidden');
+                }
+
+                render();
+            }
+
+            /**
+             * Логарифмічне перетворення позиції слайдера (0..1000) у кратність зуму (1x..100x)
+             */
+            function sliderToZoom(val) {
+                const ratio = Math.max(0, Math.min(1, val / 1000));
+                return Math.pow(state.maxZoom, ratio);
+            }
+
+            /**
+             * Зворотне перетворення кратності зуму (1x..100x) у позицію слайдера (0..1000)
+             */
+            function zoomToSlider(zoom) {
+                const clamped = Math.max(state.minZoom, Math.min(state.maxZoom, zoom));
+                return Math.round((Math.log(clamped) / Math.log(state.maxZoom)) * 1000);
+            }
+
+            /**
+             * Адаптація роздільної здатності полотна під фізичні пікселі екрана
+             */
+            function resizeCanvas() {
+                const rect = viewportContainer.getBoundingClientRect();
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                zoomCanvas.width = Math.max(1, Math.round(rect.width * dpr));
+                zoomCanvas.height = Math.max(1, Math.round(rect.height * dpr));
+                render();
+            }
+
+            /**
+             * Обчислення області вирізу (crop) у координатах вихідного зображення
+             */
+            function getViewportCropRect() {
+                if (!state.image) return null;
+
+                const imgW = state.image.width || state.image.naturalWidth;
+                const imgH = state.image.height || state.image.naturalHeight;
+                const canvasW = zoomCanvas.width;
+                const canvasH = zoomCanvas.height;
+
+                if (!imgW || !imgH || !canvasW || !canvasH) return null;
+
+                const imgAspect = imgW / imgH;
+                const canvasAspect = canvasW / canvasH;
+
+                let baseViewW, baseViewH;
+                if (canvasAspect > imgAspect) {
+                    baseViewH = imgH;
+                    baseViewW = imgH * canvasAspect;
+                } else {
+                    baseViewW = imgW;
+                    baseViewH = imgW / canvasAspect;
+                }
+
+                const sw = baseViewW / state.zoom;
+                const sh = baseViewH / state.zoom;
+
+                const halfW = Math.min(0.5, (sw / 2) / imgW);
+                const halfH = Math.min(0.5, (sh / 2) / imgH);
+
+                state.centerX = sw >= imgW ? 0.5 : Math.max(halfW, Math.min(1 - halfW, state.centerX));
+                state.centerY = sh >= imgH ? 0.5 : Math.max(halfH, Math.min(1 - halfH, state.centerY));
+
+                const sx = state.centerX * imgW - sw / 2;
+                const sy = state.centerY * imgH - sh / 2;
+
+                return { sx, sy, sw, sh, imgW, imgH, canvasW, canvasH };
+            }
+
+            /**
+             * Головний цикл малювання видошукача та оновлення індикаторів
+             */
+            function render() {
+                ctx.fillStyle = '#050507';
+                ctx.fillRect(0, 0, zoomCanvas.width, zoomCanvas.height);
+
+                if (!state.image) {
+                    zoomBadge.textContent = state.mode === 'pro' ? 'PRO HDR' : '1.0x';
+                    minimapWrapper.classList.add('hidden');
+                    return;
+                }
+
+                const crop = getViewportCropRect();
+                if (!crop) return;
+
+                // На екстремальному збільшенні (>25x) показуємо реальні пікселі до реставрації ШІ
+                ctx.imageSmoothingEnabled = state.zoom <= 25;
+                ctx.imageSmoothingQuality = 'high';
+
+                ctx.drawImage(
+                    state.image,
+                    crop.sx, crop.sy, crop.sw, crop.sh,
+                    0, 0, crop.canvasW, crop.canvasH
+                );
+
+                if (state.mode === 'pro' && state.zoom <= 1.05) {
+                    zoomBadge.textContent = 'PRO HDR';
+                } else {
+                    zoomBadge.textContent = `${state.zoom.toFixed(1)}x`;
+                }
+                zoomSlider.value = zoomToSlider(state.zoom);
+
+                document.querySelectorAll('.zoom-preset').forEach(btn => {
+                    const preset = parseFloat(btn.dataset.zoom);
+                    const isNear = Math.abs(state.zoom - preset) / preset < 0.15;
+                    btn.classList.toggle('active', isNear);
+                });
+
+                if (state.zoom > 2.5) {
+                    minimapWrapper.classList.remove('hidden');
+                    renderMinimap(crop);
+                } else {
+                    minimapWrapper.classList.add('hidden');
+                }
+            }
+
+            /**
+             * Малювання міні-карти навігації Pixel Pro
+             */
+            function renderMinimap(crop) {
+                const maxSide = 88;
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const aspect = crop.imgW / crop.imgH;
+
+                let cssW, cssH;
+                if (aspect >= 1) {
+                    cssW = maxSide;
+                    cssH = Math.round(maxSide / aspect);
+                } else {
+                    cssH = maxSide;
+                    cssW = Math.round(maxSide * aspect);
+                }
+
+                minimapCanvas.style.width = `${cssW}px`;
+                minimapCanvas.style.height = `${cssH}px`;
+                minimapCanvas.width = cssW * dpr;
+                minimapCanvas.height = cssH * dpr;
+
+                minimapCtx.clearRect(0, 0, minimapCanvas.width, minimapCanvas.height);
+                minimapCtx.drawImage(state.image, 0, 0, minimapCanvas.width, minimapCanvas.height);
+
+                minimapCtx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+                minimapCtx.fillRect(0, 0, minimapCanvas.width, minimapCanvas.height);
+
+                const rx = Math.max(0, (crop.sx / crop.imgW) * minimapCanvas.width);
+                const ry = Math.max(0, (crop.sy / crop.imgH) * minimapCanvas.height);
+                const rw = Math.min(minimapCanvas.width - rx, (crop.sw / crop.imgW) * minimapCanvas.width);
+                const rh = Math.min(minimapCanvas.height - ry, (crop.sh / crop.imgH) * minimapCanvas.height);
+
+                minimapCtx.clearRect(rx, ry, rw, rh);
+                minimapCtx.drawImage(
+                    state.image,
+                    Math.max(0, crop.sx), Math.max(0, crop.sy),
+                    Math.min(crop.imgW, crop.sw), Math.min(crop.imgH, crop.sh),
+                    rx, ry, rw, rh
+                );
+
+                minimapCtx.strokeStyle = '#fcd34d';
+                minimapCtx.lineWidth = 1.5 * dpr;
+                minimapCtx.strokeRect(rx, ry, Math.max(4, rw), Math.max(4, rh));
+            }
+
+            /**
+             * Встановлення завантаженого фото у видошукач
+             */
+            function setSourceImage(imgSource) {
+                state.image = imgSource;
+                state.zoom = 1.0;
+                state.centerX = 0.5;
+                state.centerY = 0.5;
+
+                emptyState.classList.add('hidden');
+                viewfinderReticle.classList.remove('hidden');
+                compareContainer.classList.add('hidden');
+                resultControls.classList.add('hidden');
+                zoomControls.classList.remove('hidden');
+                zoomSliderBox.classList.remove('disabled-box');
+                enhanceBtn.disabled = false;
+
+                resizeCanvas();
+            }
+
+            /**
+             * Обробка вибраного файлу з галереї або буфера обміну
+             */
+            function handleFile(file) {
+                if (!file) return;
+
+                if (file.type && !file.type.startsWith('image/')) {
+                    showToast('Оберіть файл зображення');
+                    return;
+                }
+
+                const objectUrl = URL.createObjectURL(file);
+                const img = new Image();
+                img.onload = () => {
+                    URL.revokeObjectURL(objectUrl);
+                    setSourceImage(img);
+                    if (state.mode === 'pro') {
+                        showToast('Натисніть «Покращити до Pro» для реставрації');
+                    } else {
+                        showToast('Наблизьте об’єкт до 100x та натисніть кнопку ШІ');
+                    }
+                };
+                img.onerror = () => {
+                    URL.revokeObjectURL(objectUrl);
+                    showToast('Не вдалося відкрити це зображення');
+                };
+                img.src = objectUrl;
+            }
+
+            /**
+             * Генерація тестового неякісного кадру для режиму "Фото Pro"
+             */
+            function createLowQualityDemoScene() {
+                const lowCanvas = document.createElement('canvas');
+                lowCanvas.width = 480;
+                lowCanvas.height = 360;
+                const c = lowCanvas.getContext('2d');
+
+                const sky = c.createLinearGradient(0, 0, 0, 220);
+                sky.addColorStop(0, '#475569');
+                sky.addColorStop(1, '#94a3b8');
+                c.fillStyle = sky;
+                c.fillRect(0, 0, 480, 360);
+
+                c.fillStyle = 'rgba(254, 243, 199, 0.55)';
+                c.beginPath();
+                c.arc(360, 75, 28, 0, Math.PI * 2);
+                c.fill();
+
+                c.fillStyle = '#334155';
+                c.fillRect(30, 135, 65, 85);
+                c.fillRect(105, 115, 50, 105);
+                c.fillRect(165, 145, 80, 75);
+                c.fillRect(260, 125, 55, 95);
+
+                c.fillStyle = '#1e293b';
+                c.fillRect(0, 220, 480, 140);
+
+                for (let i = 0; i < 14; i++) {
+                    c.fillStyle = 'rgba(253, 224, 71, 0.35)';
+                    c.fillRect(45 + i * 28, 226 + (i % 3) * 14, 16, 4);
+                }
+
+                const imgData = c.getImageData(0, 0, 480, 360);
+                const data = imgData.data;
+                for (let i = 0; i < data.length; i += 4) {
+                    const grain = ((Math.sin(i * 12.9898) * 43758.5453) % 1 - 0.5) * 38;
+                    data[i] = Math.min(255, Math.max(0, data[i] + grain));
+                    data[i + 1] = Math.min(255, Math.max(0, data[i + 1] + grain));
+                    data[i + 2] = Math.min(255, Math.max(0, data[i + 2] + grain));
+                }
+                c.putImageData(imgData, 0, 0);
+
+                const outCanvas = document.createElement('canvas');
+                outCanvas.width = 1280;
+                outCanvas.height = 960;
+                const outCtx = outCanvas.getContext('2d');
+                outCtx.filter = 'blur(2.2px) contrast(0.82)';
+                outCtx.drawImage(lowCanvas, 0, 0, 1280, 960);
+
+                return outCanvas;
+            }
+
+            /**
+             * Генерація деталізованої нічної сцени з дрібними далекими об'єктами для тесту 100x зуму
+             */
+            function createDemoScene() {
+                const offCanvas = document.createElement('canvas');
+                offCanvas.width = 2400;
+                offCanvas.height = 1600;
+                const c = offCanvas.getContext('2d');
+
+                const skyGrad = c.createLinearGradient(0, 0, 0, 1100);
+                skyGrad.addColorStop(0, '#0b132b');
+                skyGrad.addColorStop(0.55, '#1c2541');
+                skyGrad.addColorStop(1, '#3a506b');
+                c.fillStyle = skyGrad;
+                c.fillRect(0, 0, 2400, 1600);
+
+                c.fillStyle = 'rgba(255, 255, 255, 0.75)';
+                for (let i = 0; i < 180; i++) {
+                    const x = (i * 197) % 2400;
+                    const y = (i * 89) % 750;
+                    const r = (i % 3 === 0) ? 1.5 : 0.8;
+                    c.beginPath();
+                    c.arc(x, y, r, 0, Math.PI * 2);
+                    c.fill();
+                }
+
+                // Далекий Місяць з кратерами
+                const moonX = 1860, moonY = 310, moonR = 34;
+                const moonGlow = c.createRadialGradient(moonX, moonY, moonR * 0.8, moonX, moonY, moonR * 4);
+                moonGlow.addColorStop(0, 'rgba(254, 249, 195, 0.35)');
+                moonGlow.addColorStop(1, 'rgba(254, 249, 195, 0)');
+                c.fillStyle = moonGlow;
+                c.beginPath();
+                c.arc(moonX, moonY, moonR * 4, 0, Math.PI * 2);
+                c.fill();
+
+                c.fillStyle = '#fefce8';
+                c.beginPath();
+                c.arc(moonX, moonY, moonR, 0, Math.PI * 2);
+                c.fill();
+
+                c.fillStyle = 'rgba(161, 161, 170, 0.35)';
+                c.beginPath(); c.arc(moonX - 10, moonY - 6, 8, 0, Math.PI * 2); c.fill();
+                c.beginPath(); c.arc(moonX + 11, moonY + 8, 6, 0, Math.PI * 2); c.fill();
+                c.beginPath(); c.arc(moonX + 4, moonY - 12, 5, 0, Math.PI * 2); c.fill();
+
+                // Гірський хребет
+                c.fillStyle = '#162038';
+                c.beginPath();
+                c.moveTo(0, 1050);
+                c.lineTo(350, 740);
+                c.lineTo(720, 920);
+                c.lineTo(1180, 620);
+                c.lineTo(1640, 880);
+                c.lineTo(2050, 690);
+                c.lineTo(2400, 950);
+                c.lineTo(2400, 1600);
+                c.lineTo(0, 1600);
+                c.closePath();
+                c.fill();
+
+                // Снігова вершина
+                c.fillStyle = 'rgba(226, 232, 240, 0.65)';
+                c.beginPath();
+                c.moveTo(1180, 620);
+                c.lineTo(1105, 675);
+                c.lineTo(1150, 668);
+                c.lineTo(1185, 690);
+                c.lineTo(1245, 662);
+                c.closePath();
+                c.fill();
+
+                // Передній пагорб
+                c.fillStyle = '#0f172a';
+                c.beginPath();
+                c.moveTo(0, 1180);
+                c.quadraticCurveTo(1200, 980, 2400, 1210);
+                c.lineTo(2400, 1600);
+                c.lineTo(0, 1600);
+                c.closePath();
+                c.fill();
+
+                // Далека вежа з годинником у центрі (ціль для 60x-100x)
+                const tx = 1195, ty = 995;
+                c.fillStyle = '#1e293b';
+                c.fillRect(tx - 10, ty, 20, 65);
+                c.beginPath();
+                c.moveTo(tx - 12, ty);
+                c.lineTo(tx, ty - 26);
+                c.lineTo(tx + 12, ty);
+                c.closePath();
+                c.fill();
+
+                c.fillStyle = '#fef3c7';
+                c.beginPath();
+                c.arc(tx, ty + 14, 5.5, 0, Math.PI * 2);
+                c.fill();
+                c.strokeStyle = '#0f172a';
+                c.lineWidth = 1;
+                c.beginPath();
+                c.moveTo(tx, ty + 14);
+                c.lineTo(tx, ty + 10);
+                c.moveTo(tx, ty + 14);
+                c.lineTo(tx + 3, ty + 15);
+                c.stroke();
+
+                // Вогні містечка
+                for (let i = 0; i < 65; i++) {
+                    const lx = 980 + (i * 7) % 440;
+                    const ly = 1045 + (i * 13) % 45;
+                    c.fillStyle = i % 2 === 0 ? 'rgba(253, 224, 71, 0.8)' : 'rgba(251, 146, 60, 0.7)';
+                    c.fillRect(lx, ly, 2.2, 1.8);
+                }
+
+                return offCanvas;
+            }
+
+            /**
+             * Захоплення видимої області видошукача для 100x реставрації ШІ
+             */
+            function captureZoomedViewportBase64() {
+                const crop = getViewportCropRect();
+                if (!crop) return null;
+
+                const maxDim = 1024;
+                const aspect = crop.canvasW / crop.canvasH;
+                let targetW, targetH;
+                if (aspect >= 1) {
+                    targetW = maxDim;
+                    targetH = Math.round(maxDim / aspect);
+                } else {
+                    targetH = maxDim;
+                    targetW = Math.round(maxDim * aspect);
+                }
+
+                const captureCanvas = document.createElement('canvas');
+                captureCanvas.width = targetW;
+                captureCanvas.height = targetH;
+                const capCtx = captureCanvas.getContext('2d');
+
+                capCtx.fillStyle = '#050507';
+                capCtx.fillRect(0, 0, targetW, targetH);
+
+                capCtx.imageSmoothingEnabled = true;
+                capCtx.imageSmoothingQuality = 'high';
+
+                capCtx.drawImage(
+                    state.image,
+                    crop.sx, crop.sy, crop.sw, crop.sh,
+                    0, 0, targetW, targetH
+                );
+
+                const fullDataUrl = captureCanvas.toDataURL('image/jpeg', 0.92);
+                const base64 = fullDataUrl.split(',')[1];
+                return { fullDataUrl, base64 };
+            }
+
+            /**
+             * Захоплення всього кадру для режиму "Фото Pro" зі збереженням пропорцій
+             */
+            function captureFullPhotoBase64() {
+                if (!state.image) return null;
+
+                const imgW = state.image.width || state.image.naturalWidth;
+                const imgH = state.image.height || state.image.naturalHeight;
+                const maxDim = 1440;
+                const scale = Math.min(1, maxDim / Math.max(imgW, imgH));
+
+                const targetW = Math.max(1, Math.round(imgW * scale));
+                const targetH = Math.max(1, Math.round(imgH * scale));
+
+                const captureCanvas = document.createElement('canvas');
+                captureCanvas.width = targetW;
+                captureCanvas.height = targetH;
+                const capCtx = captureCanvas.getContext('2d');
+
+                capCtx.imageSmoothingEnabled = true;
+                capCtx.imageSmoothingQuality = 'high';
+                capCtx.drawImage(state.image, 0, 0, targetW, targetH);
+
+                const fullDataUrl = captureCanvas.toDataURL('image/jpeg', 0.93);
+                const base64 = fullDataUrl.split(',')[1];
+                return { fullDataUrl, base64 };
+            }
+
+            /**
+             * HTTP-запит з експоненційною затримкою (Exponential Backoff)
+             */
+            async function fetchWithBackoff(url, options, maxRetries = 4) {
+                let delay = 1000;
+                for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                    try {
+                        const response = await fetch(url, options);
+                        if (response.ok) {
+                            return await response.json();
+                        }
+                        if (![429, 500, 502, 503, 504].includes(response.status) || attempt === maxRetries) {
+                            throw new Error(`HTTP ${response.status}`);
+                        }
+                    } catch (err) {
+                        if (attempt === maxRetries) throw err;
+                    }
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    delay *= 2;
+                }
+            }
+
+            /**
+             * Генеративна реставрація зображення через Gemini 3.1 Flash Image
+             */
+            async function runAiSuperResZoom() {
+                if (!state.image || state.isProcessing) return;
+
+                const isProMode = state.mode === 'pro';
+                const captured = isProMode
+                    ? captureFullPhotoBase64()
+                    : captureZoomedViewportBase64();
+
+                if (!captured) return;
+
+                state.isProcessing = true;
+                processingText.textContent = isProMode
+                    ? 'ШІ покращує фото до рівня Pro...'
+                    : 'ШІ відновлює оптичну чіткість...';
+                processingOverlay.classList.remove('hidden');
+                enhanceBtn.disabled = true;
+
+                const zoomFactor = state.zoom.toFixed(1);
+                const prompt = isProMode
+                    ? `Act as a flagship smartphone computational photography pipeline (Google Pixel 11 Pro) and professional full-frame DSLR camera processor. Enhance this low-quality photograph into a crisp, high-resolution, studio-grade photograph. Completely remove heavy compression artifacts, sensor noise, grain, motion blur, haze, and softness. Reconstruct authentic optical sharpness, natural skin and surface micro-textures, balanced HDR+ dynamic range with clean shadows and controlled highlights, natural depth of field, and true-to-life flagship color science. Strictly preserve the exact framing, composition, subjects, facial identity, and scene elements without altering or replacing objects.`
+                    : `Act as Google Pixel 10 & 11 Pro Super Res Zoom computational photography engine at ${zoomFactor}x telephoto magnification. Reconstruct, deblur, and upscale this zoomed-in photograph region into a crystal-clear, ultra-sharp, natural optical photograph. Remove all pixelation, interpolation blur, compression artifacts, and digital noise. Faithfully restore authentic micro-textures, architectural geometry, foliage, celestial craters, reflections, or text strictly consistent with the existing shapes, lighting, and colors in the image. Do not invent unrelated objects or alter the framing; deliver flagship telephoto optical clarity.`;
+
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent?key=${apiKey}`;
+
+                const payload = {
+                    contents: [{
+                        role: "user",
+                        parts: [
+                            { text: prompt },
+                            {
+                                inlineData: {
+                                    mimeType: "image/jpeg",
+                                    data: captured.base64
+                                }
+                            }
+                        ]
+                    }],
+                    generationConfig: {
+                        responseModalities: ["TEXT", "IMAGE"]
+                    }
+                };
+
+                try {
+                    const result = await fetchWithBackoff(apiUrl, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload)
+                    });
+
+                    const imagePart = result?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
+                    if (!imagePart || !imagePart.inlineData?.data) {
+                        throw new Error("Відповідь моделі не містить зображення");
+                    }
+
+                    const mime = imagePart.inlineData.mimeType || "image/png";
+                    const enhancedUrl = `data:${mime};base64,${imagePart.inlineData.data}`;
+
+                    state.enhancedDataUrl = enhancedUrl;
+                    openComparisonView(captured.fullDataUrl, enhancedUrl, isProMode);
+
+                } catch (error) {
+                    showToast('Не вдалося обробити кадр. Спробуйте ще раз.');
+                } finally {
+                    state.isProcessing = false;
+                    processingOverlay.classList.add('hidden');
+                    enhanceBtn.disabled = false;
+                }
+            }
+
+            /**
+             * Відкриття інтерактивної шторки порівняння До / Після
+             */
+            function openComparisonView(beforeUrl, afterUrl, isProMode = false) {
+                beforeLabel.textContent = isProMode ? 'До · Оригінал' : 'До · Цифровий зум';
+                beforeImg.src = beforeUrl;
+                afterImg.src = afterUrl;
+                state.comparePercent = 50;
+                updateCompareSlider(50);
+
+                compareContainer.classList.remove('hidden');
+                zoomControls.classList.add('hidden');
+                resultControls.classList.remove('hidden');
+            }
+
+            /**
+             * Оновлення позиції шторки До / Після
+             */
+            function updateCompareSlider(percent) {
+                const clamped = Math.max(0, Math.min(100, percent));
+                state.comparePercent = clamped;
+                compareDivider.style.left = `${clamped}%`;
+                beforeClip.style.clipPath = `inset(0 ${100 - clamped}% 0 0)`;
+            }
+
+            // =========================================================================
+            // Обробники подій (Сенсорні жести, Миша, Файли, Кнопки)
+            // =========================================================================
+
+            fileInput.addEventListener('change', (e) => {
+                const file = e.target.files?.[0];
+                if (file) handleFile(file);
+                fileInput.value = '';
+            });
+
+            window.addEventListener('paste', (e) => {
+                const items = e.clipboardData?.items;
+                if (!items) return;
+                for (const item of items) {
+                    if (item.type.startsWith('image/')) {
+                        const file = item.getAsFile();
+                        if (file) {
+                            handleFile(file);
+                            break;
+                        }
+                    }
+                }
+            });
+
+            viewportContainer.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                dropZone.classList.add('drag-active');
+            });
+
+            viewportContainer.addEventListener('dragleave', () => {
+                dropZone.classList.remove('drag-active');
+            });
+
+            viewportContainer.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropZone.classList.remove('drag-active');
+                const file = e.dataTransfer?.files?.[0];
+                if (file) handleFile(file);
+            });
+
+            demoBtn.addEventListener('click', () => {
+                if (state.mode === 'pro') {
+                    const lowQualCanvas = createLowQualityDemoScene();
+                    setSourceImage(lowQualCanvas);
+                    showToast('Натисніть «Покращити до Pro» для відновлення якості');
+                } else {
+                    const demoCanvas = createDemoScene();
+                    setSourceImage(demoCanvas);
+                    state.centerX = 1195 / 2400;
+                    state.centerY = 1010 / 1600;
+                    state.zoom = 12.0;
+                    render();
+                    showToast('Наблизьте до 60x–100x та натисніть «Покращити чіткість»');
+                }
+            });
+
+            modeZoomBtn.addEventListener('click', () => setMode('zoom'));
+            modeProBtn.addEventListener('click', () => setMode('pro'));
+
+            zoomSlider.addEventListener('input', (e) => {
+                if (!state.image) return;
+                state.zoom = sliderToZoom(parseFloat(e.target.value));
+                render();
+            });
+
+            document.querySelectorAll('.zoom-preset').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    if (!state.image) return;
+                    state.zoom = parseFloat(btn.dataset.zoom);
+                    render();
+                });
+            });
+
+            // Зум коліщатком миші
+            zoomCanvas.addEventListener('wheel', (e) => {
+                if (!state.image) return;
+                e.preventDefault();
+                const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+                state.zoom = Math.max(state.minZoom, Math.min(state.maxZoom, state.zoom * factor));
+                render();
+            }, { passive: false });
+
+            // Перетягування мишею
+            zoomCanvas.addEventListener('mousedown', (e) => {
+                if (!state.image) return;
+                state.isDragging = true;
+                state.lastPointerX = e.clientX;
+                state.lastPointerY = e.clientY;
+            });
+
+            window.addEventListener('mousemove', (e) => {
+                if (!state.isDragging || !state.image) return;
+                const dx = e.clientX - state.lastPointerX;
+                const dy = e.clientY - state.lastPointerY;
+                state.lastPointerX = e.clientX;
+                state.lastPointerY = e.clientY;
+                panByPixels(dx, dy);
+            });
+
+            window.addEventListener('mouseup', () => {
+                state.isDragging = false;
+            });
+
+            // Сенсорні жести (1 палець — панорамування, 2 пальці — плавний зум + зсув)
+            zoomCanvas.addEventListener('touchstart', (e) => {
+                if (!state.image) return;
+                if (e.touches.length === 1) {
+                    state.isDragging = true;
+                    state.lastPointerX = e.touches[0].clientX;
+                    state.lastPointerY = e.touches[0].clientY;
+                } else if (e.touches.length === 2) {
+                    state.isDragging = false;
+                    state.initialPinchDist = getTouchDistance(e.touches[0], e.touches[1]);
+                    state.initialPinchZoom = state.zoom;
+                    state.lastPinchMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+                    state.lastPinchMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+                }
+            }, { passive: false });
+
+            zoomCanvas.addEventListener('touchmove', (e) => {
+                if (!state.image) return;
+                e.preventDefault();
+                if (e.touches.length === 1 && state.isDragging) {
+                    const dx = e.touches[0].clientX - state.lastPointerX;
+                    const dy = e.touches[0].clientY - state.lastPointerY;
+                    state.lastPointerX = e.touches[0].clientX;
+                    state.lastPointerY = e.touches[0].clientY;
+                    panByPixels(dx, dy);
+                } else if (e.touches.length === 2 && state.initialPinchDist > 0) {
+                    const dist = getTouchDistance(e.touches[0], e.touches[1]);
+                    const scale = dist / state.initialPinchDist;
+                    state.zoom = Math.max(state.minZoom, Math.min(state.maxZoom, state.initialPinchZoom * scale));
+
+                    const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+                    const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+                    panByPixels(midX - state.lastPinchMidX, midY - state.lastPinchMidY);
+                    state.lastPinchMidX = midX;
+                    state.lastPinchMidY = midY;
+                }
+            }, { passive: false });
+
+            zoomCanvas.addEventListener('touchend', () => {
+                state.isDragging = false;
+                state.initialPinchDist = 0;
+            });
+
+            function getTouchDistance(t1, t2) {
+                return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+            }
+
+            function panByPixels(dx, dy) {
+                const crop = getViewportCropRect();
+                if (!crop) return;
+                const rect = zoomCanvas.getBoundingClientRect();
+                const normDx = (dx / rect.width) * (crop.sw / crop.imgW);
+                const normDy = (dy / rect.height) * (crop.sh / crop.imgH);
+                state.centerX -= normDx;
+                state.centerY -= normDy;
+                render();
+            }
+
+            // Керування шторкою порівняння До / Після
+            let isSlidingCompare = false;
+
+            function handleCompareMove(clientX) {
+                const rect = compareContainer.getBoundingClientRect();
+                const percent = ((clientX - rect.left) / rect.width) * 100;
+                updateCompareSlider(percent);
+            }
+
+            compareContainer.addEventListener('mousedown', (e) => {
+                isSlidingCompare = true;
+                handleCompareMove(e.clientX);
+            });
+            window.addEventListener('mousemove', (e) => {
+                if (isSlidingCompare) handleCompareMove(e.clientX);
+            });
+            window.addEventListener('mouseup', () => {
+                isSlidingCompare = false;
+            });
+
+            compareContainer.addEventListener('touchstart', (e) => {
+                if (e.touches.length === 1) {
+                    isSlidingCompare = true;
+                    handleCompareMove(e.touches[0].clientX);
+                }
+            }, { passive: true });
+            compareContainer.addEventListener('touchmove', (e) => {
+                if (isSlidingCompare && e.touches.length === 1) {
+                    handleCompareMove(e.touches[0].clientX);
+                }
+            }, { passive: true });
+            compareContainer.addEventListener('touchend', () => {
+                isSlidingCompare = false;
+            });
+
+            enhanceBtn.addEventListener('click', runAiSuperResZoom);
+
+            backToZoomBtn.addEventListener('click', () => {
+                compareContainer.classList.add('hidden');
+                resultControls.classList.add('hidden');
+                zoomControls.classList.remove('hidden');
+                render();
+            });
+
+            downloadBtn.addEventListener('click', () => {
+                if (!state.enhancedDataUrl) return;
+                const link = document.createElement('a');
+                link.href = state.enhancedDataUrl;
+                link.download = state.mode === 'pro'
+                    ? 'pixel-ai-pro-enhanced.png'
+                    : `pixel-ai-zoom-${Math.round(state.zoom)}x.png`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                showToast('Знімок збережено');
+            });
+
+            window.addEventListener('resize', resizeCanvas);
+            resizeCanvas();
+        })();
+    </script>
+</body>
+</html>
